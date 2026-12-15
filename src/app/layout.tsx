@@ -3,6 +3,7 @@ import "./globals.css";
 import { ProductProvider } from "@/context/ProductContext";
 import { AdminAuthProvider } from "@/context/AdminAuthContext";
 import { AnnouncementProvider } from "@/context/AnnouncementContext";
+import SeasonalEffects from "@/components/effects/seasonal-effects";
 
 const rawSiteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://grailsocietyph.com";
 const siteUrl = rawSiteUrl.startsWith("http://") || rawSiteUrl.startsWith("https://")
@@ -62,6 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </ProductProvider>
           </AnnouncementProvider>
         </AdminAuthProvider>
+        <SeasonalEffects />
       </body>
     </html>
   );
