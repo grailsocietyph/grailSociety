@@ -61,6 +61,8 @@ export default function AdminPage() {
     bulkPublish,
     bulkDraft,
     bulkDelete,
+    bulkUpdateNewArrival,
+    bulkUpdateSoldOut,
     reorderProducts,
     refreshProducts,
   } = useProducts();
@@ -815,27 +817,39 @@ export default function AdminPage() {
   const handleReleaseConfirm = async () => {
     if (selectedIds.length === 0) return;
     if (confirm(`Are you sure you want to publish ${selectedIds.length} selected item(s) live?`)) {
-      await bulkPublish(selectedIds);
-      setSelectionMode(false);
-      setSelectedIds([]);
+      const success = await bulkPublish(selectedIds);
+      if (success) {
+        setSelectionMode(false);
+        setSelectedIds([]);
+      } else {
+        alert("Failed to publish selected items. Please try again.");
+      }
     }
   };
 
   const handleBulkDraft = async () => {
     if (selectedIds.length === 0) return;
     if (confirm(`Set ${selectedIds.length} item(s) to draft status?`)) {
-      await bulkDraft(selectedIds);
-      setSelectionMode(false);
-      setSelectedIds([]);
+      const success = await bulkDraft(selectedIds);
+      if (success) {
+        setSelectionMode(false);
+        setSelectedIds([]);
+      } else {
+        alert("Failed to set selected items to draft. Please try again.");
+      }
     }
   };
 
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return;
     if (confirm(`Permanently delete ${selectedIds.length} item(s)?`)) {
-      await bulkDelete(selectedIds);
-      setSelectionMode(false);
-      setSelectedIds([]);
+      const success = await bulkDelete(selectedIds);
+      if (success) {
+        setSelectionMode(false);
+        setSelectedIds([]);
+      } else {
+        alert("Failed to delete selected items. Please try again.");
+      }
     }
   };
 
@@ -1103,6 +1117,48 @@ export default function AdminPage() {
                   >
                     Delete
                   </button>
+
+                  <div className="relative w-auto min-w-[130px] shrink-0">
+                    <select
+                      onChange={async (e) => {
+                        const val = e.target.value;
+                        if (!val || selectedIds.length === 0) return;
+                        let success = false;
+                        if (val === "new-arrival-on") {
+                          if (confirm(`Mark ${selectedIds.length} item(s) as New Arrival?`)) {
+                            success = await bulkUpdateNewArrival(selectedIds, true);
+                          }
+                        } else if (val === "new-arrival-off") {
+                          if (confirm(`Remove New Arrival status from ${selectedIds.length} item(s)?`)) {
+                            success = await bulkUpdateNewArrival(selectedIds, false);
+                          }
+                        } else if (val === "sold-out") {
+                          if (confirm(`Mark ${selectedIds.length} item(s) as Sold Out?`)) {
+                            success = await bulkUpdateSoldOut(selectedIds, true);
+                          }
+                        } else if (val === "available") {
+                          if (confirm(`Mark ${selectedIds.length} item(s) as Available?`)) {
+                            success = await bulkUpdateSoldOut(selectedIds, false);
+                          }
+                        }
+                        e.target.value = "";
+                        if (success) {
+                          setSelectionMode(false);
+                          setSelectedIds([]);
+                        }
+                      }}
+                      disabled={selectedIds.length === 0}
+                      defaultValue=""
+                      className="w-full px-3 py-1.5 bg-white border border-neutral-300 text-neutral-900 text-xs font-bold rounded-xl hover:bg-neutral-50 transition-colors cursor-pointer shadow-2xs appearance-none pr-8 disabled:opacity-40"
+                    >
+                      <option value="" disabled>More Actions...</option>
+                      <option value="new-arrival-on">New Arrival: On</option>
+                      <option value="new-arrival-off">New Arrival: Off</option>
+                      <option value="sold-out">Mark as Sold Out</option>
+                      <option value="available">Mark as Available</option>
+                    </select>
+                    <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 pointer-events-none text-neutral-500" />
+                  </div>
 
                   <span className="h-4 w-px bg-neutral-200 shrink-0 mx-0.5" />
 
@@ -1569,7 +1625,7 @@ export default function AdminPage() {
               <div className="flex items-center justify-between p-4 bg-neutral-50 rounded-2xl border border-neutral-200">
                 <div>
                   <h3 className="text-sm font-bold text-neutral-900">Enable Announcement Banner</h3>
-                  <p className="text-xs text-neutral-500 mt-0.5">Show or hide the black scrolling ticker on the live website.</p>
+                  <p className="text-xs text-neutral-500 mt-0.5">Show or hide the scrolling announcement bar on the live website.</p>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
                   <input
