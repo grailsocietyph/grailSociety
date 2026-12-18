@@ -54,6 +54,8 @@ interface ProductContextType {
   bulkPublish: (ids: string[]) => Promise<boolean>;
   bulkDraft: (ids: string[]) => Promise<boolean>;
   bulkDelete: (ids: string[]) => Promise<boolean>;
+  bulkUpdateNewArrival: (ids: string[], isNewArrival: boolean) => Promise<boolean>;
+  bulkUpdateSoldOut: (ids: string[], isSoldOut: boolean) => Promise<boolean>;
   reorderProducts: (orderedIds: string[]) => Promise<boolean>;
   refreshProducts: () => Promise<void>;
 }
@@ -290,6 +292,7 @@ export function ProductProvider({ children }: { children: React.ReactNode }) {
   };
 
   const bulkPublish = async (ids: string[]): Promise<boolean> => {
+    const previous = [...products];
     setProducts((prev) =>
       prev.map((p) => (ids.includes(p.id) ? { ...p, status: "published" } : p))
     );
@@ -302,16 +305,19 @@ export function ProductProvider({ children }: { children: React.ReactNode }) {
 
       if (bulkError) {
         console.error("Supabase bulk publish error:", bulkError);
+        setProducts(previous);
         return false;
       }
       return true;
     } catch (err) {
       console.error("Failed bulk publish in Supabase:", err);
+      setProducts(previous);
       return false;
     }
   };
 
   const bulkDraft = async (ids: string[]): Promise<boolean> => {
+    const previous = [...products];
     setProducts((prev) =>
       prev.map((p) => (ids.includes(p.id) ? { ...p, status: "draft" } : p))
     );
@@ -324,11 +330,63 @@ export function ProductProvider({ children }: { children: React.ReactNode }) {
 
       if (bulkError) {
         console.error("Supabase bulk draft error:", bulkError);
+        setProducts(previous);
         return false;
       }
       return true;
     } catch (err) {
       console.error("Failed bulk draft in Supabase:", err);
+      setProducts(previous);
+      return false;
+    }
+  };
+
+  const bulkUpdateNewArrival = async (ids: string[], isNewArrival: boolean): Promise<boolean> => {
+    const previous = [...products];
+    setProducts((prev) =>
+      prev.map((p) => (ids.includes(p.id) ? { ...p, isNewArrival } : p))
+    );
+
+    try {
+      const { error: bulkError } = await supabase
+        .from("products")
+        .update({ is_new_arrival: isNewArrival })
+        .in("id", ids);
+
+      if (bulkError) {
+        console.error("Supabase bulk update new arrival error:", bulkError);
+        setProducts(previous);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.error("Failed bulk update new arrival in Supabase:", err);
+      setProducts(previous);
+      return false;
+    }
+  };
+
+  const bulkUpdateSoldOut = async (ids: string[], isSoldOut: boolean): Promise<boolean> => {
+    const previous = [...products];
+    setProducts((prev) =>
+      prev.map((p) => (ids.includes(p.id) ? { ...p, isSoldOut } : p))
+    );
+
+    try {
+      const { error: bulkError } = await supabase
+        .from("products")
+        .update({ is_sold_out: isSoldOut })
+        .in("id", ids);
+
+      if (bulkError) {
+        console.error("Supabase bulk update sold out error:", bulkError);
+        setProducts(previous);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.error("Failed bulk update sold out in Supabase:", err);
+      setProducts(previous);
       return false;
     }
   };
@@ -411,6 +469,8 @@ export function ProductProvider({ children }: { children: React.ReactNode }) {
         bulkPublish,
         bulkDraft,
         bulkDelete,
+        bulkUpdateNewArrival,
+        bulkUpdateSoldOut,
         reorderProducts,
         refreshProducts: fetchProducts,
       }}
