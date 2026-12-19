@@ -8,6 +8,7 @@ import { useAnnouncement } from "@/context/AnnouncementContext";
 import { getCategoryLabel } from "@/lib/categories";
 import Image from "next/image";
 import Link from "next/link";
+import ImageEditorModal from "@/components/ImageEditorModal";
 import {
   Plus,
   Trash2,
@@ -142,17 +143,55 @@ export default function AdminPage() {
   const formatInch = (val?: string) => {
     if (!val) return "";
     const cleaned = stripInch(val);
-    return cleaned ? `${cleaned}"` : "";
+    if (!cleaned) return "";
+    return cleaned.endsWith('"') ? cleaned : `${cleaned}"`;
   };
 
-  const sanitizeMeasurementInput = (val: string) => {
-    // Keep only numbers and at most one decimal point
-    const cleaned = val.replace(/[^0-9.]/g, "");
-    const parts = cleaned.split(".");
-    if (parts.length > 2) {
-      return parts[0] + "." + parts.slice(1).join("");
+  const validateMeasurement = (rawVal: string, fieldLabel: string = "Measurement"): { isValid: boolean; error?: string } => {
+    const val = rawVal.trim();
+    if (!val) {
+      return { isValid: false, error: `${fieldLabel} is required.` };
     }
-    return cleaned;
+
+    if (/[^0-9.\-]/.test(val)) {
+      return { isValid: false, error: "Enter a valid measurement or range (e.g. 34 or 34-36)." };
+    }
+
+    const hyphenCount = (val.match(/\-/g) || []).length;
+    if (hyphenCount > 1) {
+      return { isValid: false, error: "Enter a valid measurement or range (e.g. 34 or 34-36)." };
+    }
+
+    if (hyphenCount === 1) {
+      const parts = val.split("-");
+      if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
+        return { isValid: false, error: "Enter a valid measurement or range (e.g. 34 or 34-36)." };
+      }
+      const num1 = parseFloat(parts[0]);
+      const num2 = parseFloat(parts[1]);
+
+      if (isNaN(num1) || isNaN(num2) || parts[0].includes("..") || parts[1].includes("..") || parts[0].split(".").length > 2 || parts[1].split(".").length > 2) {
+        return { isValid: false, error: "Enter a valid measurement or range (e.g. 34 or 34-36)." };
+      }
+
+      if (num1 <= 0 || num2 <= 0) {
+        return { isValid: false, error: "Enter a valid measurement or range (e.g. 34 or 34-36)." };
+      }
+
+      if (num1 > num2) {
+        return { isValid: false, error: "The first measurement must not exceed the second measurement." };
+      }
+    } else {
+      const num = parseFloat(val);
+      if (isNaN(num) || val.includes("..") || val.split(".").length > 2) {
+        return { isValid: false, error: "Enter a valid measurement or range (e.g. 34 or 34-36)." };
+      }
+      if (num <= 0) {
+        return { isValid: false, error: "Enter a valid measurement or range (e.g. 34 or 34-36)." };
+      }
+    }
+
+    return { isValid: true };
   };
 
   // Form states - initial clean empty values (no pre-filled static mock data)
@@ -180,6 +219,49 @@ export default function AdminPage() {
   const [draggedImageIndex, setDraggedImageIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [photoGridDensity, setPhotoGridDensity] = useState<"compact" | "comfortable">("compact");
+
+  // Image Editor Modal state
+  const [editingImageIndex, setEditingImageIndex] = useState<number | null>(null);
+  const [editingImageUrl, setEditingImageUrl] = useState<string | null>(null);
+  const [isEditorModalOpen, setIsEditorModalOpen] = useState(false);
+
+  const openImageEditor = (index: number, url: string) => {
+    setEditingImageIndex(index);
+    setEditingImageUrl(url);
+    setIsEditorModalOpen(true);
+  };
+
+  const handleEditorConfirm = async (croppedBlob: Blob, filename: string) => {
+    if (editingImageIndex === null) return;
+    try {
+      const formData = new FormData();
+      formData.append("file", croppedBlob, filename);
+
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok || (!data.url && !data.urls)) {
+        throw new Error(data.error || "Failed to upload edited image");
+      }
+
+      const newUrl = (data.url || data.urls?.[0]) as string;
+      setImages((prev) => {
+        const copy = [...prev];
+        copy[editingImageIndex] = newUrl;
+        return copy;
+      });
+
+      setIsEditorModalOpen(false);
+      setEditingImageIndex(null);
+      setEditingImageUrl(null);
+    } catch (err: any) {
+      console.error("Failed to save edited image:", err);
+      alert(err.message || "Failed to save edited image.");
+    }
+  };
 
   // Reorder Modal states (Hook placed at top to follow Rules of Hooks)
   const [isReorderModalOpen, setIsReorderModalOpen] = useState(false);
@@ -688,21 +770,26 @@ export default function AdminPage() {
     }
 
     if (isTopOrOuterwear) {
-      if (!lengthVal.trim()) {
-        newErrors.lengthVal = "Length measurement is required.";
+      const lenRes = validateMeasurement(lengthVal, "Length");
+      if (!lenRes.isValid) {
+        newErrors.lengthVal = lenRes.error || "Length measurement is required.";
       }
-      if (!widthVal.trim()) {
-        newErrors.widthVal = "Width measurement is required.";
+      const widRes = validateMeasurement(widthVal, "Width");
+      if (!widRes.isValid) {
+        newErrors.widthVal = widRes.error || "Width measurement is required.";
       }
     } else if (isBottoms) {
-      if (!waistVal.trim()) {
-        newErrors.waistVal = "Waist measurement is required.";
+      const waistRes = validateMeasurement(waistVal, "Waist");
+      if (!waistRes.isValid) {
+        newErrors.waistVal = waistRes.error || "Waist measurement is required.";
       }
-      if (!lengthVal.trim()) {
-        newErrors.lengthVal = "Length measurement is required.";
+      const lenRes = validateMeasurement(lengthVal, "Length");
+      if (!lenRes.isValid) {
+        newErrors.lengthVal = lenRes.error || "Length measurement is required.";
       }
-      if (!legOpeningVal.trim()) {
-        newErrors.legOpeningVal = "Leg opening measurement is required.";
+      const legRes = validateMeasurement(legOpeningVal, "Leg Opening");
+      if (!legRes.isValid) {
+        newErrors.legOpeningVal = legRes.error || "Leg opening measurement is required.";
       }
     } else if (isBagsOrAccessories || isShoes) {
       if (!notesVal.trim()) {
@@ -1972,11 +2059,18 @@ export default function AdminPage() {
                               tabIndex={7}
                               value={lengthVal}
                               onChange={(e) => {
-                                const clean = sanitizeMeasurementInput(e.target.value);
-                                setLengthVal(clean);
+                                setLengthVal(e.target.value);
                                 if (errors.lengthVal) setErrors((prev) => ({ ...prev, lengthVal: "" }));
                               }}
-                              placeholder="e.g. 25"
+                              onBlur={() => {
+                                if (lengthVal.trim()) {
+                                  const res = validateMeasurement(lengthVal, "Length");
+                                  if (!res.isValid) {
+                                    setErrors((prev) => ({ ...prev, lengthVal: res.error || "" }));
+                                  }
+                                }
+                              }}
+                              placeholder="e.g. 25 or 25-27"
                               className={`w-full pl-3 pr-8 py-2.5 bg-white border rounded-xl text-sm focus:outline-none transition-colors ${errors.lengthVal ? "border-red-500 ring-1 ring-red-500 bg-red-50/20" : "border-neutral-300 focus:border-black"
                                 }`}
                             />
@@ -2002,11 +2096,18 @@ export default function AdminPage() {
                               tabIndex={8}
                               value={widthVal}
                               onChange={(e) => {
-                                const clean = sanitizeMeasurementInput(e.target.value);
-                                setWidthVal(clean);
+                                setWidthVal(e.target.value);
                                 if (errors.widthVal) setErrors((prev) => ({ ...prev, widthVal: "" }));
                               }}
-                              placeholder="e.g. 22"
+                              onBlur={() => {
+                                if (widthVal.trim()) {
+                                  const res = validateMeasurement(widthVal, "Width");
+                                  if (!res.isValid) {
+                                    setErrors((prev) => ({ ...prev, widthVal: res.error || "" }));
+                                  }
+                                }
+                              }}
+                              placeholder="e.g. 22 or 21-23"
                               className={`w-full pl-3 pr-8 py-2.5 bg-white border rounded-xl text-sm focus:outline-none transition-colors ${errors.widthVal ? "border-red-500 ring-1 ring-red-500 bg-red-50/20" : "border-neutral-300 focus:border-black"
                                 }`}
                             />
@@ -2038,11 +2139,18 @@ export default function AdminPage() {
                               tabIndex={7}
                               value={waistVal}
                               onChange={(e) => {
-                                const clean = sanitizeMeasurementInput(e.target.value);
-                                setWaistVal(clean);
+                                setWaistVal(e.target.value);
                                 if (errors.waistVal) setErrors((prev) => ({ ...prev, waistVal: "" }));
                               }}
-                              placeholder="e.g. 32"
+                              onBlur={() => {
+                                if (waistVal.trim()) {
+                                  const res = validateMeasurement(waistVal, "Waist");
+                                  if (!res.isValid) {
+                                    setErrors((prev) => ({ ...prev, waistVal: res.error || "" }));
+                                  }
+                                }
+                              }}
+                              placeholder="e.g. 34 or 34-36"
                               className={`w-full pl-3 pr-8 py-2.5 bg-white border rounded-xl text-sm focus:outline-none transition-colors ${errors.waistVal ? "border-red-500 ring-1 ring-red-500 bg-red-50/20" : "border-neutral-300 focus:border-black"
                                 }`}
                             />
@@ -2068,11 +2176,18 @@ export default function AdminPage() {
                               tabIndex={8}
                               value={lengthVal}
                               onChange={(e) => {
-                                const clean = sanitizeMeasurementInput(e.target.value);
-                                setLengthVal(clean);
+                                setLengthVal(e.target.value);
                                 if (errors.lengthVal) setErrors((prev) => ({ ...prev, lengthVal: "" }));
                               }}
-                              placeholder="e.g. 40"
+                              onBlur={() => {
+                                if (lengthVal.trim()) {
+                                  const res = validateMeasurement(lengthVal, "Length");
+                                  if (!res.isValid) {
+                                    setErrors((prev) => ({ ...prev, lengthVal: res.error || "" }));
+                                  }
+                                }
+                              }}
+                              placeholder="e.g. 42.5"
                               className={`w-full pl-3 pr-8 py-2.5 bg-white border rounded-xl text-sm focus:outline-none transition-colors ${errors.lengthVal ? "border-red-500 ring-1 ring-red-500 bg-red-50/20" : "border-neutral-300 focus:border-black"
                                 }`}
                             />
@@ -2098,11 +2213,18 @@ export default function AdminPage() {
                               tabIndex={9}
                               value={legOpeningVal}
                               onChange={(e) => {
-                                const clean = sanitizeMeasurementInput(e.target.value);
-                                setLegOpeningVal(clean);
+                                setLegOpeningVal(e.target.value);
                                 if (errors.legOpeningVal) setErrors((prev) => ({ ...prev, legOpeningVal: "" }));
                               }}
-                              placeholder="e.g. 8"
+                              onBlur={() => {
+                                if (legOpeningVal.trim()) {
+                                  const res = validateMeasurement(legOpeningVal, "Leg Opening");
+                                  if (!res.isValid) {
+                                    setErrors((prev) => ({ ...prev, legOpeningVal: res.error || "" }));
+                                  }
+                                }
+                              }}
+                              placeholder="e.g. 10"
                               className={`w-full pl-3 pr-8 py-2.5 bg-white border rounded-xl text-sm focus:outline-none transition-colors ${errors.legOpeningVal ? "border-red-500 ring-1 ring-red-500 bg-red-50/20" : "border-neutral-300 focus:border-black"
                                 }`}
                             />
@@ -2408,6 +2530,20 @@ export default function AdminPage() {
                                 title="Remove photo"
                               >
                                 <X className="h-3.5 w-3.5" />
+                              </button>
+
+                              {/* Edit button */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openImageEditor(i, img);
+                                }}
+                                className="absolute top-1.5 right-9 bg-black/65 hover:bg-black text-white px-1.5 py-1 rounded-md cursor-pointer shadow-md transition-colors z-10 flex items-center gap-1 text-[10px] font-semibold"
+                                title="Crop, Zoom & Reposition"
+                              >
+                                <Edit className="h-3 w-3" />
+                                <span>Edit</span>
                               </button>
 
                               {/* Bottom Quick-Action Toolbar */}
@@ -3342,6 +3478,20 @@ export default function AdminPage() {
             )}
           </div>
         </div>
+      )}
+
+      {/* Image Crop, Zoom & Reposition Editor Modal */}
+      {isEditorModalOpen && editingImageUrl && (
+        <ImageEditorModal
+          isOpen={isEditorModalOpen}
+          imageSrc={editingImageUrl}
+          onClose={() => {
+            setIsEditorModalOpen(false);
+            setEditingImageIndex(null);
+            setEditingImageUrl(null);
+          }}
+          onConfirm={handleEditorConfirm}
+        />
       )}
     </div>
   );
